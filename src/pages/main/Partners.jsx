@@ -16,8 +16,11 @@ import RequiredMark from '@/components/RequiredMark';
 import ResponsiveList from '@/components/ResponsiveList';
 import AddressPicker from '@/components/AddressPicker';
 import { FIELD_CLASSES } from '@/components/formFieldClasses';
+import PasswordInput from '@/components/PasswordInput';
 import { ToastContainer, useToast } from '@/components/Toast';
 import useSubmitGuard from '@/hooks/useSubmitGuard';
+import ConfirmDialog from '@/components/ConfirmDialog';
+import { PASSWORD_RULE_TEXT, passwordProblem } from '@/utils/passwordPolicy';
 import { CENTER_LEVEL } from '@/utils/partnerLevel';
 import {
   EMPTY_PLACE, addressFromRecord, addressToPayload, addressPickerProblems, hasLegacyAddressOnly,
@@ -26,13 +29,14 @@ import {
 const EMPTY_FORM = {
   business_name: '', email: '', phone: '',
   stockist_level: 'city_stockist', parent_partner_id: '', discount_pct: '0',
+  password: '',
   place: EMPTY_PLACE,
 };
 
 const LEVEL_LABELS = {
   provincial_stockist: 'Provincial',
   city_stockist: 'City',
-  [CENTER_LEVEL]: 'Fulfillment Center',
+  [CENTER_LEVEL]: 'Hub',
 };
 const levelLabel = (level) => LEVEL_LABELS[level] || level?.replace(/_/g, ' ') || '—';
 
@@ -71,6 +75,12 @@ function PartnerFormFields({ form, setForm, parents, editing, legacyText, attemp
       {field('pt_discount', 'Discount %', (
         <input id="pt_discount" type="number" inputMode="decimal" min="0" max="100" step="0.1" className={FIELD_CLASSES.input} value={form.discount_pct} onChange={fld('discount_pct')} placeholder="0" disabled={disabled || editing} />
       ))}
+      {!editing && field('pt_password', 'Login Password', (
+        <>
+          <PasswordInput id="pt_password" autoComplete="new-password" className={FIELD_CLASSES.input} value={form.password} onChange={fld('password')} maxLength={72} disabled={disabled} aria-invalid={attempted && passwordProblem(form.password) ? true : undefined} aria-describedby="pt_password_hint" />
+          <p id="pt_password_hint" className="mt-1 text-xs text-gray-500 dark:text-[var(--dark-muted)]">For the Stockist&apos;s login (the email above). {PASSWORD_RULE_TEXT}</p>
+        </>
+      ), { required: true, span: true })}
       {form.stockist_level === 'city_stockist' && field('pt_parent', 'Parent Provincial Stockist', (
         <select id="pt_parent" className={FIELD_CLASSES.input} value={form.parent_partner_id} onChange={fld('parent_partner_id')} disabled={disabled}>
           <option value="">Select parent...</option>
@@ -115,6 +125,7 @@ function PartnerFormModal({ partner, parents, onClose, onSaved }) {
     setAttempted(true);
     setError('');
     if (!form.business_name.trim() || !form.email.trim()) { setError('Business name and email are required.'); return; }
+    if (!editing && passwordProblem(form.password)) { setError(passwordProblem(form.password)); return; }
     if (addressPickerProblems(form.place, { withPin: WITH_PIN, keepLegacy: legacyOnly }).length > 0) {
       setError('Complete the address: choose the barangay and enter the street.');
       return;
@@ -131,8 +142,11 @@ function PartnerFormModal({ partner, parents, onClose, onSaved }) {
         await api.put(PARTNERS.UPDATE(partner.id), common);
         onSaved('Stockist updated');
       } else {
-        await api.post(PARTNERS.CREATE, { ...common, stockist_level: form.stockist_level, discount_pct: Number(form.discount_pct) || 0 });
-        onSaved('Stockist added');
+        const { data } = await api.post(PARTNERS.CREATE, {
+          ...common, stockist_level: form.stockist_level, discount_pct: Number(form.discount_pct) || 0, admin_password: form.password,
+        });
+        // The server's message says which province or city now sends its store orders here.
+        onSaved(data.message || 'Stockist added');
       }
     } catch (err) {
       setError(err.response?.data?.message || (editing ? 'Update failed' : 'Failed to add stockist'));
@@ -170,21 +184,21 @@ const rowFor = (partner, { onEdit, canAct }) => ({
   action: canAct ? { label: 'Edit', onClick: () => onEdit(partner) } : null,
 });
 
-// Centers are company-run, so they have no discount, parent, or editable level.
+// Hubs (Caloocan, Tycoon) are company-run, so they have no discount, parent, or editable level.
 // They are shown read-only and apart from the Stockist table.
-function FulfillmentCentersCard({ centers, onSelect }) {
+function HubsCard({ centers, onSelect }) {
   return (
     <Card className="mb-4">
       <div className="mb-3">
-        <h2 className="text-base font-semibold text-strong">Fulfillment Centers</h2>
-        <p className="text-sm text-muted">Company-run centers that fulfill public and Stockist orders.</p>
+        <h2 className="text-base font-semibold text-strong">Hubs</h2>
+        <p className="text-sm text-muted">Caloocan and Tycoon: company hubs that process store and Stockist orders. They restock from the Goldenstar warehouse.</p>
       </div>
       <ResponsiveList items={centers} getKey={(c) => c.id} onOpen={onSelect} row={(c) => rowFor(c, { canAct: false })}>
         <div className="overflow-x-auto">
           <Table>
             <TableHead>
               <TableRow>
-                <TableHeadCell>Center</TableHeadCell>
+                <TableHeadCell>Hub</TableHeadCell>
                 <TableHeadCell>Address</TableHeadCell>
                 <TableHeadCell>Phone</TableHeadCell>
                 <TableHeadCell>Status</TableHeadCell>
@@ -221,11 +235,13 @@ export default function Partners() {
   const [formTarget, setFormTarget] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showDiscountModal, setShowDiscountModal] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [selected, setSelected] = useState(null);
   const [discountVal, setDiscountVal] = useState('');
   const { submitting, run } = useSubmitGuard();
 
-  const centers = partners.filter(isCenter);
+  // The list API leaves hubs out unless asked for them, so they are fetched once on their own.
+  const [hubs, setHubs] = useState([]);
   const stockists = partners.filter((p) => !isCenter(p));
 
   const fetchPartners = useCallback(async () => {
@@ -248,6 +264,9 @@ export default function Partners() {
   useEffect(() => {
     api.get(PARTNERS.LIST, { params: { limit: 100, stockist_level: 'provincial_stockist' } })
       .then((r) => setParents(r.data.data || []))
+      .catch(() => {});
+    api.get(PARTNERS.LIST, { params: { limit: 20, stockist_level: CENTER_LEVEL } })
+      .then((r) => setHubs(r.data.data || []))
       .catch(() => {});
   }, []);
 
@@ -276,10 +295,24 @@ export default function Partners() {
     }
   });
 
+  // The server refuses (409) while the Stockist has open orders, stock, unfinished transfers or City Stockists,
+  // and says which; that message is shown as is.
+  const handleDelete = () => run(async () => {
+    try {
+      const { data } = await api.delete(PARTNERS.DELETE(selected.id));
+      setConfirmDelete(false);
+      showToast(data.message || 'Stockist deleted', 'success');
+      fetchPartners();
+    } catch (err) {
+      setConfirmDelete(false);
+      showToast(err.response?.data?.message || 'Could not delete the Stockist', 'error');
+    }
+  });
+
   const levelBadge = (level) => {
     if (level === 'provincial_stockist') return <span className="badge-approved">Provincial</span>;
     if (level === 'city_stockist') return <span className="badge-delivering">City</span>;
-    if (level === CENTER_LEVEL) return <span className="badge-active">Fulfillment Center</span>;
+    if (level === CENTER_LEVEL) return <span className="badge-active">Hub</span>;
     return <span className="badge-inactive">{level?.replace(/_/g, ' ')}</span>;
   };
 
@@ -291,7 +324,7 @@ export default function Partners() {
         actions={[{ label: 'Add Stockist', icon: <HiOutlinePlus className="w-4 h-4" />, onClick: openAdd }]}
       />
 
-      {!loading && centers.length > 0 && <FulfillmentCentersCard centers={centers} onSelect={openDetail} />}
+      {hubs.length > 0 && <HubsCard centers={hubs} onSelect={openDetail} />}
 
       <Card>
         <div className="flex gap-3 mb-4">
@@ -419,11 +452,22 @@ export default function Partners() {
             <>
               <Button color="warning" size="sm" onClick={() => { setShowDetailModal(false); openEdit(selected); }}>Edit</Button>
               <Button color="light" size="sm" onClick={() => { setShowDetailModal(false); openDiscount(selected); }}>Adjust Discount</Button>
+              <Button color="failure" outline size="sm" disabled={submitting} onClick={() => { setShowDetailModal(false); setConfirmDelete(true); }}>Delete Stockist</Button>
             </>
           )}
           <Button color="gray" size="sm" onClick={() => setShowDetailModal(false)}>Close</Button>
         </ModalFooter>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={confirmDelete}
+        onClose={() => { if (!submitting) setConfirmDelete(false); }}
+        onConfirm={handleDelete}
+        loading={submitting}
+        title={`Delete ${selected?.business_name || 'this Stockist'}?`}
+        message="Its logins, Mobile Stockists, warehouses and payment accounts are removed, and its area becomes free for another Stockist. This is only allowed when it has no open orders, no stock left and no City Stockists under it."
+        confirmText="Delete Stockist"
+      />
 
       {/* Discount Modal */}
       <Modal show={showDiscountModal} onClose={() => setShowDiscountModal(false)} size="sm" backdropClasses="bg-black/50 backdrop-blur-sm">

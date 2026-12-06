@@ -12,6 +12,7 @@ import CourierTrackingCard from '@/components/CourierTrackingCard';
 import api from '@/services/api';
 import { TRACKING } from '@/services/endpoints';
 import { formatDate } from '@/utils/formatDate';
+import { formatDeliveryWindow, IF_PAID_TODAY_NOTE } from '@/utils/deliveryEstimate';
 
 export default function Tracking() {
   const { orderNumber: urlOrderNumber } = useParams();
@@ -87,7 +88,12 @@ export default function Tracking() {
   const sourcePoint = sourceWarehouse && Number.isFinite(Number(sourceWarehouse.lat)) && Number.isFinite(Number(sourceWarehouse.lng))
     ? { lat: Number(sourceWarehouse.lat), lng: Number(sourceWarehouse.lng) }
     : null;
-
+  // Shipped with a courier (a J&T waybill or a Grab/Lalamove link): followed on the courier's page, so no map here.
+  const courierParcel = Boolean(trackingData?.courier_tracking_number || trackingData?.courier_tracking_url);
+  // The window quoted at checkout from the buyer's shipping zone; shown until a live estimate replaces it.
+  const quotedWindow = trackingData?.delivery_estimate && !['delivered', 'cancelled', 'rejected'].includes(trackingData.status)
+    ? `Est. ${formatDeliveryWindow(trackingData.delivery_estimate.from, trackingData.delivery_estimate.to)}${trackingData.delivery_estimate.if_paid_today ? ` (${IF_PAID_TODAY_NOTE})` : ''}`
+    : '';
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10">
@@ -165,14 +171,14 @@ export default function Tracking() {
                   value: trackingData.eta_window
                     ? `in ${trackingData.eta_window.min_minutes}–${trackingData.eta_window.max_minutes} min`
                     : trackingData.eta ? formatDate(trackingData.eta)
-                      : trackingData.courier_tracking_number ? "See the courier's page" : 'Once the rider is on the way',
+                      : quotedWindow || (courierParcel ? "See the courier's page" : 'Once the rider is on the way'),
                   color: 'text-amber-700 bg-amber-50',
                 },
                 {
                   icon: HiLocationMarker,
                   label: 'Last Update',
                   value: latestPing?.pinged_at ? formatDate(latestPing.pinged_at, true)
-                    : trackingData.courier_tracking_number ? "On the courier's page" : 'N/A',
+                    : courierParcel ? "On the courier's page" : 'N/A',
                   color: 'text-emerald-500 bg-emerald-50',
                 },
               ].map(({ icon: Icon, label, value, color }) => (
@@ -207,7 +213,7 @@ export default function Tracking() {
 
             {/* A courier parcel is followed on the courier's page (the card above); our map would only show
                 a rider who is not ours (management, 2026-10-27). */}
-            {trackingData.status === 'delivering' && !trackingData.courier_tracking_number && (sourcePoint || latestPingPoint) && (
+            {trackingData.status === 'delivering' && !courierParcel && (sourcePoint || latestPingPoint) && (
               // Public page: the rider and the center only. The line to the buyer's door is never drawn
               // here, because anyone with the order number can open this page.
               <DeliveryMap

@@ -4,6 +4,7 @@ import { Spinner } from 'flowbite-react';
 import { HiOutlineEye, HiOutlineEyeOff, HiCheckCircle } from 'react-icons/hi';
 import { FiArrowLeft } from 'react-icons/fi';
 import api from '@/services/api';
+import { PASSWORD_RULE_TEXT, passwordProblem } from '@/utils/passwordPolicy';
 import { AUTH } from '@/services/endpoints';
 
 const POSTER = '/assets/nogatuPoster_login.png';
@@ -41,6 +42,19 @@ export default function ForgotPassword() {
   const requestLockRef = useRef(false);
   const resetLockRef = useRef(false);
   const resendLockRef = useRef(false);
+
+  // A Super Admin's "Reset Password" already emailed a code: go straight to entering it, without asking for
+  // a new one (that would replace the code the user is holding).
+  const handleHaveCode = () => {
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('Enter the email on your account first.');
+      return;
+    }
+    setEmail(trimmedEmail);
+    setError('');
+    setStep(STEP.RESET);
+  };
 
   const handleRequestCode = async (e) => {
     e.preventDefault();
@@ -93,8 +107,8 @@ export default function ForgotPassword() {
       setError('Enter the 6-digit code we sent you.');
       return;
     }
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.');
+    if (passwordProblem(newPassword)) {
+      setError(passwordProblem(newPassword));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -235,6 +249,14 @@ export default function ForgotPassword() {
                   'Send Reset Code'
                 )}
               </button>
+              <button
+                type="button"
+                onClick={handleHaveCode}
+                disabled={requestLoading}
+                className="w-full text-center text-sm font-semibold text-amber-300 underline-offset-4 hover:underline disabled:opacity-60"
+              >
+                I already have a code
+              </button>
             </form>
           )}
 
@@ -270,7 +292,8 @@ export default function ForgotPassword() {
                     type={showPw ? 'text' : 'password'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 8 characters"
+                    placeholder="8+ characters, letter, number, symbol"
+                    title={PASSWORD_RULE_TEXT}
                     required
                     minLength={8}
                     autoComplete="new-password"
@@ -280,7 +303,8 @@ export default function ForgotPassword() {
                     type="button"
                     onClick={() => setShowPw((v) => !v)}
                     className="absolute right-0 top-1/2 -translate-y-1/2 p-2 text-[#d4bca4] hover:text-white transition-colors focus:outline-none rounded-md"
-                    tabIndex={-1}
+                    aria-label={showPw ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPw}
                   >
                     {showPw ? <HiOutlineEyeOff className="h-5 w-5" /> : <HiOutlineEye className="h-5 w-5" />}
                   </button>
@@ -308,7 +332,8 @@ export default function ForgotPassword() {
                     type="button"
                     onClick={() => setShowConfirmPw((v) => !v)}
                     className="absolute right-0 top-1/2 -translate-y-1/2 p-2 text-[#d4bca4] hover:text-white transition-colors focus:outline-none rounded-md"
-                    tabIndex={-1}
+                    aria-label={showConfirmPw ? 'Hide password' : 'Show password'}
+                    aria-pressed={showConfirmPw}
                   >
                     {showConfirmPw ? <HiOutlineEyeOff className="h-5 w-5" /> : <HiOutlineEye className="h-5 w-5" />}
                   </button>

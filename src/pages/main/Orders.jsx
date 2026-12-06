@@ -23,6 +23,7 @@ import RiderLinkPanel from '@/components/delivery/RiderLinkPanel';
 import ResponsiveList from '@/components/ResponsiveList';
 import { ToastContainer, useToast } from '@/components/Toast';
 import OrderPricingBreakdown from '@/components/OrderPricingBreakdown';
+import MemberPriceNotice from '@/components/MemberPriceNotice';
 import OrderFeeAndReceipts from '@/components/OrderFeeAndReceipts';
 
 const STATUSES = ['all', 'pending', 'approved', 'delivering', 'delivered', 'cancelled', 'archived'];
@@ -546,6 +547,13 @@ export default function Orders() {
                 </div>
               </div>
 
+              <MemberPriceNotice
+                order={selectedOrder}
+                canRemove={isSuperAdmin}
+                onRemoved={(message) => { showToast(message, 'success'); openDetail(selectedOrder); fetchOrders(); }}
+                onError={(message) => showToast(message, 'error')}
+              />
+
               <OrderPricingBreakdown
                 breakdown={selectedOrder.pricing_breakdown}
                 fallbackTotal={selectedOrder.total_amount}
@@ -568,6 +576,11 @@ export default function Orders() {
                               ? `Uploaded ${formatDateTime(selectedOrder.payment_proof_uploaded_at)}`
                               : 'Attached document'}
                           </p>
+                          {selectedOrder.payment_received_by_stockist && (
+                            <p className="mt-1 text-xs font-semibold text-blue-800 dark:text-blue-300">
+                              Paid into {selectedOrder.partner_name || 'the Stockist'}&apos;s own account. The Stockist verifies it.
+                            </p>
+                          )}
                         </div>
                       </div>
                       <a href={selectedOrder.payment_proof_url} target="_blank" rel="noopener noreferrer"
@@ -608,7 +621,7 @@ export default function Orders() {
                 order={selectedOrder}
                 canManage={isSuperAdmin}
                 notify={showToast}
-                onDelivered={() => { openDetail(selectedOrder); fetchOrders(); }}
+                onOrderChanged={() => { openDetail(selectedOrder); fetchOrders(); }}
               />
 
               {/* Cancellation string */}

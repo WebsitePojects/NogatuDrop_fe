@@ -3,8 +3,11 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Button, Table, TableHead, TableHeadCell, TableBody, TableRow, TableCell, Card, TextInput, Select, Label, Pagination } from 'flowbite-react';
 import { HiOutlinePlus, HiOutlineSearch, HiOutlinePencil, HiOutlineTrash, HiOutlineUsers } from 'react-icons/hi';
+import PasswordInput from '@/components/PasswordInput';
+import { FIELD_CLASSES } from '@/components/formFieldClasses';
 import api from '@/services/api';
 import { USERS, PARTNERS, WAREHOUSES } from '@/services/endpoints';
+import { PASSWORD_RULE_TEXT, passwordProblem } from '@/utils/passwordPolicy';
 import { formatDate } from '@/utils/formatDate';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
@@ -129,7 +132,8 @@ function UserFormFields({ form, fld, formRoles, partners, warehouses, onWarehous
       )}
       <div className="col-span-2">
         <Label htmlFor="usr_password" className="mb-1">Password (leave blank to keep current)</Label>
-        <TextInput id="usr_password" type="password" value={form.password} onChange={fld('password')} placeholder="••••••••" autoComplete="new-password" />
+        <PasswordInput id="usr_password" value={form.password} onChange={fld('password')} placeholder="••••••••" autoComplete="new-password" aria-describedby="usr_password_hint" className={FIELD_CLASSES.input} />
+        <p id="usr_password_hint" className="mt-1 text-xs text-gray-500 dark:text-[var(--dark-muted)]">{PASSWORD_RULE_TEXT}</p>
       </div>
     </div>
   );
@@ -190,6 +194,10 @@ export default function Users() {
   const openDetail = (u) => { setSelected(u); setShowDetailModal(true); };
 
   const validateForm = () => {
+    if (form.password && passwordProblem(form.password)) {
+      showToast(passwordProblem(form.password), 'warning');
+      return false;
+    }
     if (form.role_slug === 'staff' && !form.warehouse_id) {
       showToast('Staff users must be associated with a warehouse', 'warning');
       return false;
@@ -240,8 +248,8 @@ export default function Users() {
 
   const handleResetPassword = (u) => run(async () => {
     try {
-      await api.post(`/users/${u.id}/reset-password`);
-      showToast('Password reset email sent', 'success');
+      const { data } = await api.post(`/users/${u.id}/reset-password`);
+      showToast(data?.message || 'A reset code was emailed.', 'success');
     } catch (err) {
       showToast(err.response?.data?.message || 'Reset failed', 'error');
     }
